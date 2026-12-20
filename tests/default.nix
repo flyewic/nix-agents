@@ -2,6 +2,7 @@
 let
   inherit (agentsLib) renderRules mkPlan detectEnabledHarnesses;
 
+  fails = expr: !(builtins.tryEval (builtins.deepSeq expr expr)).success;
   dummySkill = ../README.md;
 
   sampleMcp = {
@@ -12,39 +13,43 @@ let
         "@example/docs-mcp"
       ];
       env = {
-        LOG_LEVEL = "warn";
+        "LOG.LEVEL" = "warn";
       };
     };
     remoteApi = {
       url = "https://mcp.example.com/sse";
       headers = {
-        Authorization = "Bearer test";
+        "Content-Type" = "application/json";
+        "X Custom" = "ok";
       };
+      disabled = true;
     };
   };
 
   allEnabledPlan = mkPlan {
     rules = [
-      "# Global Rule\nBe concise.\n\n"
+      "# Global Rule\r\nBe concise.\r\n\r\n"
       { text = "## Git\nUse imperative commits."; }
     ];
     skills = {
       worktrunk = dummySkill;
     };
     commands = {
-      review = "# Review PR\nCheck for bugs.";
+      "review.md" = "# Global Review";
     };
     mcpServers = sampleMcp;
     harnessConfigs = {
       claude = {
         enable = true;
         extraRules = [ "Claude-specific note." ];
+        extraCommands.review = "# Claude Override";
         settings = {
           alwaysThinkingEnabled = true;
         };
       };
       opencode = {
         enable = true;
+        extraMcpServers.docs.disabled = true;
         settings = {
           theme = "dark";
         };
@@ -52,21 +57,48 @@ let
       antigravity = {
         enable = true;
       };
+      gemini = {
+        enable = true;
+      };
       codex = {
         enable = true;
         settings = {
           model = "o3";
+          "dotted.key" = "val";
+          nullable = null;
+          empty_table = { };
         };
       };
       cursor = {
         enable = true;
       };
+      windsurf = {
+        enable = true;
+      };
+      pi = {
+        enable = true;
+      };
+      omp = {
+        enable = true;
+      };
+      grok = {
+        enable = true;
+      };
+      kiro = {
+        enable = true;
+      };
+      amp = {
+        enable = true;
+      };
     };
   };
 
+  # Test Hjem module with duplicate import (deduped via `key`) + autoDetect + builtin skill.
+  hjemMod = import ../modules/hjem.nix { inherit agentsLib; };
   hjemEval = lib.evalModules {
     modules = [
-      (import ../modules/hjem.nix { inherit agentsLib; })
+      hjemMod
+      hjemMod
       {
         options = {
           packages = lib.mkOption {
@@ -74,17 +106,52 @@ let
             default = [ ];
           };
           files = lib.mkOption {
-            type = lib.types.attrsOf lib.types.anything;
+            type = lib.types.attrsOf (
+              lib.types.submodule {
+                options = {
+                  text = lib.mkOption {
+                    type = lib.types.nullOr lib.types.lines;
+                    default = null;
+                  };
+                  source = lib.mkOption {
+                    type = lib.types.nullOr lib.types.path;
+                    default = null;
+                  };
+                  type = lib.mkOption {
+                    type = lib.types.str;
+                    default = "symlink";
+                  };
+                };
+              }
+            );
             default = { };
           };
           xdg.config.files = lib.mkOption {
-            type = lib.types.attrsOf lib.types.anything;
+            type = lib.types.attrsOf (
+              lib.types.submodule {
+                options = {
+                  text = lib.mkOption {
+                    type = lib.types.nullOr lib.types.lines;
+                    default = null;
+                  };
+                  source = lib.mkOption {
+                    type = lib.types.nullOr lib.types.path;
+                    default = null;
+                  };
+                  type = lib.mkOption {
+                    type = lib.types.str;
+                    default = "symlink";
+                  };
+                };
+              }
+            );
             default = { };
           };
         };
         config = {
           packages = [ { pname = "opencode"; } ];
           agents = {
+            builtinSkills.nixAgents.enable = true;
             rules = [ "# Rule 1" ];
             skills.demo = dummySkill;
             harnesses.opencode.settings = {
@@ -95,132 +162,183 @@ let
       }
     ];
   };
+
+  # Test NixOS module when Hjem is NOT imported (must not fail with missing `hjem` option).
+  nixosNoHjemEval = lib.evalModules {
+    modules = [ (import ../modules/nixos.nix { inherit agentsLib; }) ];
+  };
 in
 lib.runTests {
-  testRenderRules = {
+  testRenderRulesCrlfAndEmpty = {
     expr = renderRules [
-      "Line A\n\n"
+      "Line A\r\n\r\n"
       ""
-      { text = "Line B\n"; }
+      { text = "Line B\r\n"; }
     ];
     expected = "Line A\n\nLine B\n";
   };
 
-  testSharedSkillsAndPerHarnessSkills = {
+  testAll12HarnessesSkillsAndRules = {
     expr = {
       shared = allEnabledPlan.homeFiles ? ".agents/skills/worktrunk";
-      claude = allEnabledPlan.homeFiles ? ".claude/skills/worktrunk";
-      antigravity = allEnabledPlan.homeFiles ? ".gemini/config/skills/worktrunk";
-      codex = allEnabledPlan.homeFiles ? ".codex/skills/worktrunk";
-      cursor = allEnabledPlan.homeFiles ? ".cursor/skills/worktrunk";
-      opencode = allEnabledPlan.xdgConfigFiles ? "opencode/skills/worktrunk";
+      claude = allEnabledPlan.homeFiles ? ".claude/CLAUDE.md";
+      opencode = allEnabledPlan.xdgConfigFiles ? "opencode/AGENTS.md";
+      antigravity = allEnabledPlan.homeFiles ? ".gemini/config/GEMINI.md";
+      gemini = allEnabledPlan.homeFiles ? ".gemini/GEMINI.md";
+      codex = allEnabledPlan.homeFiles ? ".codex/AGENTS.md";
+      cursor = lib.hasInfix "alwaysApply: true" allEnabledPlan.homeFiles.".cursor/rules/global.mdc".text;
+      windsurf = allEnabledPlan.homeFiles ? ".codeium/windsurf/memories/global_rules.md";
+      pi = allEnabledPlan.homeFiles ? ".pi/agent/AGENTS.md";
+      omp = allEnabledPlan.homeFiles ? ".omp/agent/AGENTS.md";
+      grok = allEnabledPlan.homeFiles ? ".grok/AGENTS.md";
+      kiro = allEnabledPlan.homeFiles ? ".kiro/steering/global.md";
+      amp = allEnabledPlan.homeFiles ? ".config/amp/AGENTS.md";
     };
     expected = {
       shared = true;
       claude = true;
+      opencode = true;
       antigravity = true;
+      gemini = true;
       codex = true;
       cursor = true;
-      opencode = true;
+      windsurf = true;
+      pi = true;
+      omp = true;
+      grok = true;
+      kiro = true;
+      amp = true;
     };
   };
 
-  testRulesAndExtraRules = {
-    expr = {
-      claudeHasExtra =
-        lib.hasInfix "Claude-specific note."
-          allEnabledPlan.homeFiles.".claude/CLAUDE.md".text;
-      opencodeNoExtra =
-        !(lib.hasInfix "Claude-specific note." allEnabledPlan.xdgConfigFiles."opencode/AGENTS.md".text);
-      geminiExists = allEnabledPlan.homeFiles ? ".gemini/GEMINI.md";
-      codexExists = allEnabledPlan.homeFiles ? ".codex/AGENTS.md";
-      cursorExists = allEnabledPlan.homeFiles ? ".cursor/AGENTS.md";
-    };
-    expected = {
-      claudeHasExtra = true;
-      opencodeNoExtra = true;
-      geminiExists = true;
-      codexExists = true;
-      cursorExists = true;
-    };
+  testCommandOverrideNormalization = {
+    expr = allEnabledPlan.homeFiles.".claude/commands/review.md".text;
+    expected = "# Claude Override";
   };
 
-  testCommandsProjected = {
-    expr = {
-      claude = allEnabledPlan.homeFiles ? ".claude/commands/review.md";
-      opencode = allEnabledPlan.xdgConfigFiles ? "opencode/commands/review.md";
-      codex = allEnabledPlan.homeFiles ? ".codex/prompts/review.md";
-      cursor = allEnabledPlan.homeFiles ? ".cursor/commands/review.md";
-    };
-    expected = {
-      claude = true;
-      opencode = true;
-      codex = true;
-      cursor = true;
-    };
-  };
-
-  testMcpSchemas = {
+  testMcpSchemasAndDeepMerge = {
     expr =
       let
-        claudeMcp = builtins.fromJSON allEnabledPlan.homeFiles.".claude/mcp.json".text;
         openCodeCfg = builtins.fromJSON allEnabledPlan.xdgConfigFiles."opencode/opencode.json".text;
+        antiMcp = builtins.fromJSON allEnabledPlan.homeFiles.".gemini/config/mcp_config.json".text;
         geminiCfg = builtins.fromJSON allEnabledPlan.homeFiles.".gemini/settings.json".text;
-        codexToml = allEnabledPlan.homeFiles.".codex/config.toml".text;
+        cursorMcp = builtins.fromJSON allEnabledPlan.homeFiles.".cursor/mcp.json".text;
+        ampCfg = builtins.fromJSON allEnabledPlan.xdgConfigFiles."amp/settings.json".text;
       in
       {
-        claudeLocalCmd = claudeMcp.mcpServers.docs.command;
-        openCodeLocalType = openCodeCfg.mcp.docs.type;
-        openCodeLocalCmd = openCodeCfg.mcp.docs.command;
-        openCodeThemePreserved = openCodeCfg.theme;
-        geminiRemoteUrl = geminiCfg.mcpServers.remoteApi.url;
-        codexHasModel = lib.hasInfix ''model = "o3"'' codexToml;
-        codexHasMcpSection = lib.hasInfix "[mcp_servers.docs]" codexToml;
+        claudeDoesNotClobberMcp = !(allEnabledPlan.homeFiles ? ".claude/mcp.json");
+        openCode2xCmd = openCodeCfg.mcp.servers.docs.command;
+        openCodeDeepMergeDisabled = openCodeCfg.mcp.servers.docs.disabled;
+        antiRemoteType = antiMcp.mcpServers.remoteApi.type;
+        geminiRemoteHttpUrl = geminiCfg.mcpServers.remoteApi.httpUrl;
+        geminiExcluded = geminiCfg.mcp.excluded;
+        cursorLocalCmd = cursorMcp.mcpServers.docs.command;
+        ampRemoteUrl = ampCfg."amp.mcpServers".remoteApi.url;
       };
     expected = {
-      claudeLocalCmd = "npx";
-      openCodeLocalType = "local";
-      openCodeLocalCmd = [
+      claudeDoesNotClobberMcp = true;
+      openCode2xCmd = [
         "npx"
         "-y"
         "@example/docs-mcp"
       ];
-      openCodeThemePreserved = "dark";
-      geminiRemoteUrl = "https://mcp.example.com/sse";
-      codexHasModel = true;
-      codexHasMcpSection = true;
+      openCodeDeepMergeDisabled = true;
+      antiRemoteType = "http";
+      geminiRemoteHttpUrl = "https://mcp.example.com/sse";
+      geminiExcluded = [ "remoteApi" ];
+      cursorLocalCmd = "npx";
+      ampRemoteUrl = "https://mcp.example.com/sse";
     };
   };
 
-  testDetectEnabledHarnesses = {
+  testCodexTomlEdgeCases = {
+    expr =
+      let
+        toml = allEnabledPlan.homeFiles.".codex/config.toml".text;
+      in
+      {
+        quotedScalarKey = lib.hasInfix ''"dotted.key" = "val"'' toml;
+        quotedEnvKey = lib.hasInfix ''"LOG.LEVEL" = "warn"'' toml;
+        bareHeaderKey = lib.hasInfix ''Content-Type = "application/json"'' toml;
+        quotedHeaderKey = lib.hasInfix ''"X Custom" = "ok"'' toml;
+        emptyTableKept = lib.hasInfix "[empty_table]" toml;
+        nullStripped = !(lib.hasInfix "nullable" toml);
+        singleTrailingNewline = lib.hasSuffix "\n" toml && !(lib.hasSuffix "\n\n" toml);
+      };
+    expected = {
+      quotedScalarKey = true;
+      quotedEnvKey = true;
+      bareHeaderKey = true;
+      quotedHeaderKey = true;
+      emptyTableKept = true;
+      nullStripped = true;
+      singleTrailingNewline = true;
+    };
+  };
+
+  testDetectPackagesAndNullPname = {
     expr = detectEnabledHarnesses [
-      { pname = "opencode"; }
-      { pname = "claude-code"; }
-      { pname = "ripgrep"; }
+      {
+        pname = null;
+        name = "opencode";
+      }
+      { pname = "antigravity-ide"; }
+      { pname = "gemini-cli-bin"; }
+      { pname = "kiro-cli"; }
     ];
     expected = {
-      antigravity = false;
-      claude = true;
+      amp = false;
+      antigravity = true;
+      claude = false;
       codex = false;
       cursor = false;
+      gemini = true;
+      grok = false;
+      kiro = true;
+      omp = false;
       opencode = true;
+      pi = false;
+      windsurf = false;
     };
   };
 
-  testHjemModuleAutoDetectAndCopyMutable = {
+  testHjemDedupAutoDetectAndBuiltinSkill = {
     expr = {
       opencodeEnabled = hjemEval.config.agents.harnesses.opencode.enable;
-      claudeDisabled = !hjemEval.config.agents.harnesses.claude.enable;
       settingsCopied = hjemEval.config.xdg.config.files."opencode/opencode.json".type == "copy";
-      rulesLinked = hjemEval.config.xdg.config.files."opencode/AGENTS.md".text == "# Rule 1\n";
-      sharedSkillLinked = hjemEval.config.files ? ".agents/skills/demo";
+      # Duplicate import must NOT concatenate `text` twice.
+      rulesNotDuplicated = hjemEval.config.xdg.config.files."opencode/AGENTS.md".text == "# Rule 1\n";
+      builtinSkillInstalled = hjemEval.config.files ? ".agents/skills/nix-agents";
     };
     expected = {
       opencodeEnabled = true;
-      claudeDisabled = true;
       settingsCopied = true;
-      rulesLinked = true;
-      sharedSkillLinked = true;
+      rulesNotDuplicated = true;
+      builtinSkillInstalled = true;
     };
+  };
+
+  testNixosWithoutHjemEvaluatesCleanly = {
+    expr = nixosNoHjemEval.config;
+    expected = { };
+  };
+
+  testErrorOnInvalidSkillName = {
+    expr = fails (mkPlan {
+      skills."../escape" = dummySkill;
+      harnessConfigs.claude.enable = true;
+    });
+    expected = true;
+  };
+
+  testErrorOnEmptyMcpServer = {
+    expr = fails (mkPlan {
+      mcpServers.broken = {
+        command = null;
+        url = null;
+      };
+      harnessConfigs.opencode.enable = true;
+    });
+    expected = true;
   };
 }

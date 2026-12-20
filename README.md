@@ -2,17 +2,28 @@
 
 Declarative, cross-harness AI agent resource manager for NixOS, Hjem, and Home Manager. Declare your global steering rules, skills, slash commands, and MCP servers once, and project them into whichever harnesses you have installed.
 
-## Supported Harnesses
+## Supported Harnesses (12)
 
 | Harness | Auto-detect packages | Rules | Skills | Commands | Settings / MCP |
 | --- | --- | --- | --- | --- | --- |
-| `claude` | `claude-code`, `claude` | `~/.claude/CLAUDE.md` | `~/.claude/skills/<name>` | `~/.claude/commands/<name>.md` | `~/.claude/settings.json`, `~/.claude/mcp.json` |
-| `opencode` | `opencode`, `opencode-desktop` | `~/.config/opencode/AGENTS.md` | `~/.config/opencode/skills/<name>` | `~/.config/opencode/commands/<name>.md` | `~/.config/opencode/opencode.json` |
-| `antigravity` | `antigravity`, `antigravity-cli`, `gemini-cli` | `~/.gemini/GEMINI.md` | `~/.gemini/config/skills/<name>` | - | `~/.gemini/settings.json` |
-| `codex` | `codex`, `openai-codex` | `~/.codex/AGENTS.md` | `~/.codex/skills/<name>` | `~/.codex/prompts/<name>.md` | `~/.codex/config.toml` |
-| `cursor` | `code-cursor`, `cursor` | `~/.cursor/AGENTS.md` | `~/.cursor/skills/<name>` | `~/.cursor/commands/<name>.md` | `~/.cursor/mcp.json` |
+| `claude` | `claude-code`, `claude` | `~/.claude/CLAUDE.md` | `~/.claude/skills/<name>` | `~/.claude/commands/<name>.md` | `~/.claude/settings.json` (MCP stays in mutable `~/.claude.json`) |
+| `opencode` | `opencode`, `opencode-desktop` | `~/.config/opencode/AGENTS.md` | `~/.config/opencode/skills/<name>` | `~/.config/opencode/commands/<name>.md` | `~/.config/opencode/opencode.json` (2.x `mcp.servers.*`) |
+| `antigravity` | `antigravity-ide`, `antigravity-cli`, `antigravity` | `~/.gemini/config/GEMINI.md` | `~/.gemini/config/skills/<name>` | - | `~/.gemini/antigravity-cli/settings.json`, `~/.gemini/config/mcp_config.json` |
+| `gemini` | `gemini-cli`, `gemini-cli-bin` | `~/.gemini/GEMINI.md` | `~/.gemini/skills/<name>` | `~/.gemini/commands/<name>.md` | `~/.gemini/settings.json` (`mcpServers` + `mcp.excluded`) |
+| `codex` | `codex`, `openai-codex` | `~/.codex/AGENTS.md` | `~/.codex/skills/<name>` | - | `~/.codex/config.toml` (`[mcp_servers.*]`) |
+| `cursor` | `cursor`, `code-cursor` | `~/.cursor/rules/global.mdc` | `~/.cursor/skills/<name>` | `~/.cursor/commands/<name>.md` | `~/.cursor/mcp.json` |
+| `windsurf` | `windsurf` | `~/.codeium/windsurf/memories/global_rules.md` | `~/.codeium/windsurf/skills/<name>` | - | `~/.codeium/windsurf/mcp_config.json` |
+| `pi` | `pi`, `pi-coding-agent` | `~/.pi/agent/AGENTS.md` | `~/.pi/agent/skills/<name>` | `~/.pi/agent/prompts/<name>.md` | `~/.pi/agent/settings.json` |
+| `omp` | `omp`, `oh-my-pi` | `~/.omp/agent/AGENTS.md` | `~/.omp/agent/skills/<name>` | `~/.omp/agent/prompts/<name>.md` | - |
+| `grok` | `grok`, `grok-cli` | `~/.grok/AGENTS.md` | `~/.grok/skills/<name>` | - | `~/.grok/config.toml` (`[mcp_servers.*]`) |
+| `kiro` | `kiro`, `kiro-cli` | `~/.kiro/steering/global.md` | `~/.kiro/skills/<name>` | - | `~/.kiro/settings/mcp.json` |
+| `amp` | `amp`, `amp-cli` | `~/.config/amp/AGENTS.md` | `~/.config/amp/skills/<name>` | - | `~/.config/amp/settings.json` (`amp.mcpServers`) |
 
 When any harness is enabled and `agents.sharedSkills = true` (default), skills are also linked into `~/.agents/skills/<name>`.
+
+## Built-in Self-Steering Skill
+
+Turn on `agents.builtinSkills.nixAgents.enable = true` to ship a `nix-agents` skill into every enabled harness. It tells agents not to hand-edit generated files in `$HOME` (`~/.claude/CLAUDE.md`, `~/.agents/skills/*`, `~/.config/opencode/*`, etc.) and to update your Nix config instead.
 
 ## Quick Start
 
@@ -22,9 +33,7 @@ Add the input to your `flake.nix`:
 inputs.nix-agents.url = "github:flyewic/nix-agents";
 ```
 
-### NixOS + Hjem (with auto-detection)
-
-Import `inputs.nix-agents.nixosModules.default` on NixOS (auto-detects harnesses installed in `environment.systemPackages` and wires `hjemModules.default` for Hjem users), then declare your resources once:
+### NixOS + Hjem
 
 ```nix
 { inputs, ... }:
@@ -32,8 +41,13 @@ Import `inputs.nix-agents.nixosModules.default` on NixOS (auto-detects harnesses
   imports = [ inputs.nix-agents.nixosModules.default ];
 
   hjem.users.alice.agents = {
-    # Harnesses present in systemPackages enable automatically; override explicitly if needed:
-    harnesses.claude.enable = true;
+    builtinSkills.nixAgents.enable = true;
+
+    harnesses = {
+      claude.enable = true;
+      opencode.enable = true;
+      antigravity.enable = true;
+    };
 
     rules = [
       ./agents/rules/global.md
@@ -56,7 +70,7 @@ Import `inputs.nix-agents.nixosModules.default` on NixOS (auto-detects harnesses
       };
     };
 
-    # Per-harness overrides and settings (copied via `type = "copy"` in Hjem by default)
+    # Per-harness overrides and settings
     harnesses.claude = {
       extraRules = [ ./agents/rules/claude-only.md ];
       settings.alwaysThinkingEnabled = true;
@@ -71,8 +85,9 @@ Import `inputs.nix-agents.hjemModules.default` or `inputs.nix-agents.homeManager
 
 ## Design Notes
 
-- **Never owns whole harness directories**: Only individual rules, settings, and skill subdirs are managed, leaving auth credentials (`.credentials.json`, `service.json`), histories, caches, and sessions untouched.
-- **Mutable settings**: `mutableSettings = true` (default) uses `type = "copy"` in Hjem so harnesses can still persist UI changes without failing on read-only Nix store symlinks.
+- **Never owns whole harness directories**: Only individual rules, settings, and skill subdirs are managed, leaving auth credentials (`.credentials.json`, `.claude.json`, `service.json`), histories, caches, and sessions untouched.
+- **Mutable settings**: `harnesses.<name>.mutableSettings = true` (default) uses `type = "copy"` in Hjem so harnesses can persist UI changes without failing on read-only Nix store symlinks. In Home Manager, `mutableSettings` is ignored and files remain store symlinks.
+- **OpenCode `opencode.json` vs `opencode.jsonc`**: OpenCode generates `opencode.jsonc` on first run; remove any leftover `opencode.jsonc` when switching to declarative `opencode.json`.
 - **Pairs with `nix-splice`**: Pass `config.splice.renderFile ./rules/global.md` into `agents.rules` if you want per-host `@nixos:` conditionals inside your steering docs.
 
 ## Running Tests

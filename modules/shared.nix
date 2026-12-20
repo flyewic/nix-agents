@@ -4,6 +4,8 @@
 let
   cfg = config.agents;
 
+  skillPathType = lib.types.either lib.types.path (lib.types.either lib.types.package lib.types.str);
+
   mcpServerType = lib.types.submodule {
     options = {
       command = lib.mkOption {
@@ -57,19 +59,19 @@ let
             description = "Additional steering/rule files appended only for ${name}.";
           };
           extraSkills = lib.mkOption {
-            type = lib.types.attrsOf lib.types.pathInStore;
+            type = lib.types.attrsOf skillPathType;
             default = { };
             description = "Additional skill directories linked only for ${name}.";
           };
           extraCommands = lib.mkOption {
-            type = lib.types.attrsOf (lib.types.either lib.types.path lib.types.str);
+            type = lib.types.attrsOf skillPathType;
             default = { };
             description = "Additional slash commands/prompts only for ${name}.";
           };
           extraMcpServers = lib.mkOption {
             type = lib.types.attrsOf mcpServerType;
             default = { };
-            description = "Additional MCP servers configured only for ${name}.";
+            description = "Additional or overriding MCP servers for ${name}.";
           };
           settings = lib.mkOption {
             type = lib.types.attrsOf lib.types.anything;
@@ -79,22 +81,28 @@ let
           mutableSettings = lib.mkOption {
             type = lib.types.bool;
             default = true;
-            description = "Copy mutable settings files instead of symlinking (when supported, e.g. Hjem `type = \"copy\"`).";
+            description = "Copy mutable settings files instead of symlinking in Hjem (`type = \"copy\"`). Ignored by Home Manager.";
           };
         };
       };
     };
+
+  effectiveSkills =
+    (lib.optionalAttrs cfg.builtinSkills.nixAgents.enable {
+      nix-agents = agentsLib.builtinSkills.nix-agents;
+    })
+    // cfg.skills;
 
   plan =
     if cfg.enable then
       agentsLib.mkPlan {
         inherit (cfg)
           rules
-          skills
           commands
           mcpServers
           sharedSkills
           ;
+        skills = effectiveSkills;
         harnessConfigs = cfg.harnesses;
       }
     else
@@ -116,7 +124,7 @@ in
     autoDetect = lib.mkOption {
       type = lib.types.bool;
       default = true;
-      description = "Auto-enable harnesses whose packages are present in the evaluated package list (explicit `harnesses.<name>.enable` always wins).";
+      description = "Auto-enable harnesses whose packages are present in user packages (explicit `harnesses.<name>.enable` always wins).";
     };
 
     sharedSkills = lib.mkOption {
@@ -125,22 +133,28 @@ in
       description = "Also link shared skills into `~/.agents/skills/<name>` when any harness is enabled.";
     };
 
+    builtinSkills.nixAgents.enable = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = "Install the built-in `nix-agents` skill reminding agents to edit your Nix config instead of mutating generated harness files in `$HOME`.";
+    };
+
     rules = lib.mkOption {
       type = lib.types.listOf lib.types.anything;
       default = [ ];
-      description = "Global steering/instruction files (paths, strings, or `{ path | text }`) concatenated into each enabled harness's rules file.";
+      description = "Global steering/instruction files (paths, derivations, strings, or `{ path | text }`) concatenated into each enabled harness's rules file.";
     };
 
     skills = lib.mkOption {
-      type = lib.types.attrsOf lib.types.pathInStore;
+      type = lib.types.attrsOf skillPathType;
       default = { };
       description = "Named skill directories (each containing `SKILL.md`) projected into every enabled harness.";
     };
 
     commands = lib.mkOption {
-      type = lib.types.attrsOf (lib.types.either lib.types.path lib.types.str);
+      type = lib.types.attrsOf skillPathType;
       default = { };
-      description = "Named slash commands/prompts (paths or markdown strings) projected into harnesses that support them.";
+      description = "Named slash commands/prompts (paths, derivations, or markdown strings) projected into harnesses that support them.";
     };
 
     mcpServers = lib.mkOption {
