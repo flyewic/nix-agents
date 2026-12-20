@@ -175,6 +175,56 @@ let
 
   toPrettyJson = v: builtins.toJSON v + "\n";
 
+  # Pure-Nix YAML serializer (for harnesses like oh-my-pi whose config is YAML).
+  # Strings are JSON-quoted so YAML reserved words (yes/no/on/off), colons, and
+  # multiline strings always round-trip safely.
+  yamlKey = k: if builtins.match "^[A-Za-z0-9_-]+$" k != null then k else builtins.toJSON k;
+
+  toYamlLines =
+    indent: v:
+    let
+      pad = lib.concatStrings (builtins.genList (_: "  ") indent);
+    in
+    if v == null then
+      "null"
+    else if builtins.isBool v then
+      if v then "true" else "false"
+    else if builtins.isInt v || builtins.isFloat v || builtins.isString v then
+      builtins.toJSON v
+    else if builtins.isList v then
+      if v == [ ] then
+        "[]"
+      else
+        lib.concatStringsSep "\n" (
+          map (
+            item:
+            if (builtins.isAttrs item && item != { }) || (builtins.isList item && item != [ ]) then
+              "${pad}-\n${toYamlLines (indent + 1) item}"
+            else
+              "${pad}- ${toYamlLines 0 item}"
+          ) v
+        )
+    else if builtins.isAttrs v then
+      if v == { } then
+        "{}"
+      else
+        lib.concatStringsSep "\n" (
+          lib.mapAttrsToList (
+            k: val:
+            let
+              key = yamlKey k;
+            in
+            if (builtins.isAttrs val && val != { }) || (builtins.isList val && val != [ ]) then
+              "${pad}${key}:\n${toYamlLines (indent + 1) val}"
+            else
+              "${pad}${key}: ${toYamlLines 0 val}"
+          ) v
+        )
+    else
+      throw "nix-agents: unsupported YAML value type (${builtins.typeOf v})";
+
+  toYaml = v: (toYamlLines 0 v) + "\n";
+
   cursorRuleWrap = text: ''
     ---
     description: Global agent rules managed by nix-agents
@@ -431,7 +481,11 @@ in
       scope = "home";
       path = ".omp/agent/prompts";
     };
-    settingsTarget = null;
+    settingsTarget = {
+      scope = "home";
+      path = ".omp/agent/config.yml";
+      format = toYaml;
+    };
   };
 
   grok = {

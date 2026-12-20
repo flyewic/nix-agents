@@ -56,6 +56,10 @@ let
       };
       antigravity = {
         enable = true;
+        settings = {
+          altScreenMode = "always";
+          toolPermission = "always-proceed";
+        };
       };
       gemini = {
         enable = true;
@@ -80,6 +84,15 @@ let
       };
       omp = {
         enable = true;
+        settings = {
+          setupVersion = 3;
+          theme.dark = "anthracite";
+          update.auto = false;
+          tags = [
+            "a"
+            "b"
+          ];
+        };
       };
       grok = {
         enable = true;
@@ -273,6 +286,30 @@ lib.runTests {
       emptyTableKept = true;
       nullStripped = true;
       singleTrailingNewline = true;
+    };
+  };
+
+  testAntigravityAndOmpSettings = {
+    expr =
+      let
+        agyCfg = builtins.fromJSON allEnabledPlan.homeFiles.".gemini/antigravity-cli/settings.json".text;
+        ompYaml = allEnabledPlan.homeFiles.".omp/agent/config.yml".text;
+      in
+      {
+        agyAltScreen = agyCfg.altScreenMode;
+        agyMutable = allEnabledPlan.homeFiles.".gemini/antigravity-cli/settings.json".mutable;
+        ompHasVersion = lib.hasInfix "setupVersion: 3" ompYaml;
+        ompHasNestedTheme = lib.hasInfix "theme:\n  dark: \"anthracite\"" ompYaml;
+        ompHasBool = lib.hasInfix "auto: false" ompYaml;
+        ompHasList = lib.hasInfix "tags:\n  - \"a\"\n  - \"b\"" ompYaml;
+      };
+    expected = {
+      agyAltScreen = "always";
+      agyMutable = true;
+      ompHasVersion = true;
+      ompHasNestedTheme = true;
+      ompHasBool = true;
+      ompHasList = true;
     };
   };
 

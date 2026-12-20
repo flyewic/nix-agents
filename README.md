@@ -14,7 +14,7 @@ Declarative, cross-harness AI agent resource manager for NixOS, Hjem, and Home M
 | `cursor` | `cursor`, `code-cursor` | `~/.cursor/rules/global.mdc` | `~/.cursor/skills/<name>` | `~/.cursor/commands/<name>.md` | `~/.cursor/mcp.json` |
 | `windsurf` | `windsurf` | `~/.codeium/windsurf/memories/global_rules.md` | `~/.codeium/windsurf/skills/<name>` | - | `~/.codeium/windsurf/mcp_config.json` |
 | `pi` | `pi`, `pi-coding-agent` | `~/.pi/agent/AGENTS.md` | `~/.pi/agent/skills/<name>` | `~/.pi/agent/prompts/<name>.md` | `~/.pi/agent/settings.json` |
-| `omp` | `omp`, `oh-my-pi` | `~/.omp/agent/AGENTS.md` | `~/.omp/agent/skills/<name>` | `~/.omp/agent/prompts/<name>.md` | - |
+| `omp` | `omp`, `oh-my-pi` | `~/.omp/agent/AGENTS.md` | `~/.omp/agent/skills/<name>` | `~/.omp/agent/prompts/<name>.md` | `~/.omp/agent/config.yml` |
 | `grok` | `grok`, `grok-cli` | `~/.grok/AGENTS.md` | `~/.grok/skills/<name>` | - | `~/.grok/config.toml` (`[mcp_servers.*]`) |
 | `kiro` | `kiro`, `kiro-cli` | `~/.kiro/steering/global.md` | `~/.kiro/skills/<name>` | - | `~/.kiro/settings/mcp.json` |
 | `amp` | `amp`, `amp-cli` | `~/.config/amp/AGENTS.md` | `~/.config/amp/skills/<name>` | - | `~/.config/amp/settings.json` (`amp.mcpServers`) |
