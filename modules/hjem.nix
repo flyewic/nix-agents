@@ -22,6 +22,8 @@ in
       enable = lib.mkIf (cfg.autoDetect && (detected.${name} or false)) (lib.mkDefault true);
     });
 
+    agents._userPackages = lib.optionals (config ? packages) config.packages;
+
     files = lib.mapAttrs (_: toHjemFile) cfg.plan.homeFiles;
     xdg.config.files = lib.mapAttrs (_: toHjemFile) cfg.plan.xdgConfigFiles;
   };

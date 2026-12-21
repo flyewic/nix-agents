@@ -125,11 +125,112 @@ let
       }
       plans;
 
+  # Generate a skill directory containing `SKILL.md` from a CLI command (e.g. `tool --skill`).
+  # Prepends YAML frontmatter only when `description` is set and stdout does not already start with `---`.
+  mkCommandSkill =
+    pkgs:
+    {
+      name,
+      description ? null,
+      package ? null,
+      args ? [ "--skill" ],
+      command ? null,
+    }:
+    let
+      validName = validateName "skill" name;
+      cmdStr =
+        if command != null then
+          command
+        else if package != null then
+          "${lib.escapeShellArg (lib.getExe package)} ${lib.escapeShellArgs args}"
+        else
+          throw "nix-agents: commandSkill '${validName}' must set either 'package' or 'command'";
+      frontmatter = lib.optionalString (description != null) ''
+        ---
+        name: ${validName}
+        description: ${description}
+        ---
+
+      '';
+    in
+    pkgs.runCommand "nix-agents-skill-${validName}"
+      {
+        inherit frontmatter;
+        passAsFile = [ "frontmatter" ];
+      }
+      ''
+        mkdir -p "$out"
+        tmp="$TMPDIR/skill-out.md"
+        ${cmdStr} > "$tmp"
+        if [ ! -s "$tmp" ]; then
+          echo "nix-agents: command for skill '${validName}' produced empty output" >&2
+          exit 1
+        fi
+        first_line="$(sed -n '/[^[:space:]]/{p;q;}' "$tmp")"
+        if [ -s "$frontmatterPath" ] && [ "$first_line" != "---" ]; then
+          cat "$frontmatterPath" "$tmp" > "$out/SKILL.md"
+        else
+          cp "$tmp" "$out/SKILL.md"
+        fi
+      '';
+
+  # Collect skill directories from Nix packages at build time (zero IFD) and overlay explicit skills.
+  # Recognizes standard layouts:
+  #   - $pkg/share/skills/<pkg>/<skill>/SKILL.md  (nixpkgs `installAgentSkills`)
+  #   - $pkg/share/skills/<skill>/SKILL.md
+  #   - $pkg/share/<pkg>/skills/<skill>/SKILL.md
+  collectSkillsDir =
+    pkgs:
+    {
+      name ? "nix-agents-skills",
+      packages ? [ ],
+      skills ? { },
+    }:
+    let
+      drvPkgs = builtins.filter lib.isDerivation packages;
+      pkgPaths = lib.concatMapStringsSep "\n" (p: "${p}") drvPkgs;
+      explicitLines = lib.concatStringsSep "\n" (
+        lib.mapAttrsToList (
+          skillName: src:
+          let
+            valid = validateName "skill" skillName;
+          in
+          "ln -sfn ${lib.escapeShellArg (toString src)} \"$out/\"${lib.escapeShellArg valid}"
+        ) skills
+      );
+    in
+    pkgs.runCommand name
+      {
+        pkgList = pkgPaths;
+        passAsFile = [ "pkgList" ];
+      }
+      ''
+        mkdir -p "$out"
+        shopt -s nullglob
+        if [ -s "$pkgListPath" ]; then
+          while IFS= read -r pkg; do
+            [ -n "$pkg" ] || continue
+            for f in \
+              "$pkg"/share/skills/*/*/SKILL.md \
+              "$pkg"/share/skills/*/SKILL.md \
+              "$pkg"/share/*/skills/*/SKILL.md
+            do
+              dir="$(dirname "$f")"
+              skill="$(basename "$dir")"
+              ln -sfn "$dir" "$out/$skill"
+            done
+          done < "$pkgListPath"
+        fi
+        ${explicitLines}
+      '';
+
   # Build the complete `{ homeFiles; xdgConfigFiles; }` projection for all enabled harnesses.
   mkPlan =
     {
+      pkgs ? null,
       rules ? [ ],
       skills ? { },
+      skillPackages ? [ ],
       commands ? { },
       mcpServers ? { },
       sharedSkills ? true,
@@ -137,6 +238,7 @@ let
     }:
     let
       validatedSkills = lib.mapAttrs' (k: v: lib.nameValuePair (validateName "skill" k) v) skills;
+      hasGlobalSkillPkgs = pkgs != null && skillPackages != [ ];
 
       enabledHarnesses = lib.filterAttrs (
         name: hcfg: (hcfg.enable or false) && (harnesses ? ${name})
@@ -144,9 +246,32 @@ let
 
       hasAnyHarness = enabledHarnesses != { };
 
-      # Shared cross-harness skills at ~/.agents/skills/<name>.
+      sharedMergedSkillsDir =
+        if hasGlobalSkillPkgs then
+          collectSkillsDir pkgs {
+            name = "nix-agents-skills";
+            packages = skillPackages;
+            skills = validatedSkills;
+          }
+        else
+          null;
+
+      # Shared cross-harness skills at ~/.agents/skills (merged dir when skillPackages is used,
+      # otherwise individual ~/.agents/skills/<name> symlinks).
       sharedSkillsPlan =
-        if sharedSkills && hasAnyHarness && validatedSkills != { } then
+        if !sharedSkills || !hasAnyHarness then
+          {
+            homeFiles = { };
+            xdgConfigFiles = { };
+          }
+        else if sharedMergedSkillsDir != null then
+          {
+            homeFiles.".agents/skills" = {
+              source = sharedMergedSkillsDir;
+            };
+            xdgConfigFiles = { };
+          }
+        else if validatedSkills != { } then
           {
             homeFiles = lib.mapAttrs' (
               skillName: src: lib.nameValuePair ".agents/skills/${skillName}" { source = src; }
@@ -168,7 +293,21 @@ let
           extraValidatedSkills = lib.mapAttrs' (k: v: lib.nameValuePair (validateName "skill" k) v) (
             hcfg.extraSkills or { }
           );
+          extraSkillPkgs = hcfg.extraSkillPackages or [ ];
           allSkills = validatedSkills // extraValidatedSkills;
+          allSkillPkgs = skillPackages ++ extraSkillPkgs;
+          useMergedSkills = pkgs != null && allSkillPkgs != [ ];
+          harnessMergedSkillsDir =
+            if !useMergedSkills then
+              null
+            else if extraValidatedSkills == { } && extraSkillPkgs == [ ] then
+              sharedMergedSkillsDir
+            else
+              collectSkillsDir pkgs {
+                name = "nix-agents-skills-${name}";
+                packages = allSkillPkgs;
+                skills = allSkills;
+              };
           allCommands = (normalizeCommands commands) // (normalizeCommands (hcfg.extraCommands or { }));
           allMcp = mergeMcpServers mcpServers (hcfg.extraMcpServers or { });
           settings = hcfg.settings or { };
@@ -189,7 +328,11 @@ let
               { };
 
           skillsPlan =
-            if adapter.skillsDir != null && allSkills != { } then
+            if adapter.skillsDir == null then
+              { }
+            else if harnessMergedSkillsDir != null then
+              placeFile adapter.skillsDir.scope adapter.skillsDir.path { source = harnessMergedSkillsDir; }
+            else if allSkills != { } then
               mergePlans (
                 lib.mapAttrsToList (
                   skillName: src:
@@ -277,6 +420,8 @@ in
     harnesses
     builtinSkills
     renderRules
+    mkCommandSkill
+    collectSkillsDir
     mkPlan
     detectEnabledHarnesses
     ;

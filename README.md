@@ -21,6 +21,16 @@ Declarative, cross-harness AI agent resource manager for NixOS, Hjem, and Home M
 
 When any harness is enabled and `agents.sharedSkills = true` (default), skills are also linked into `~/.agents/skills/<name>`.
 
+## Automatic Skill Discovery & Command Skills
+
+- **`agents.autoCollectSkills = true`** scans your installed system packages (`environment.systemPackages`, forwarded automatically by `nixosModules.default`) and user packages (`packages` / `home.packages`) at build time (zero IFD) for standard skill directories:
+  - `$pkg/share/skills/<pkg>/<skill>/SKILL.md` (nixpkgs `installAgentSkills`, e.g. `herdr-core`, `worktrunk`)
+  - `$pkg/share/skills/<skill>/SKILL.md`
+  - `$pkg/share/<pkg>/skills/<skill>/SKILL.md`
+- **`agents.skillPackages = [ ... ]`** scans an explicit list of packages without turning on global scanning.
+- **`agents.commandSkills.<name>`** generates a skill at build time from a CLI flag (defaults to `<exe> --skill`) and prepends YAML frontmatter when `description` is set and stdout does not already start with `---`.
+- Explicit `agents.skills.<name>` entries always win on name conflicts.
+
 ## Built-in Self-Steering Skill
 
 Turn on `agents.builtinSkills.nixAgents.enable = true` to ship a `nix-agents` skill into every enabled harness. It tells agents not to hand-edit generated files in `$HOME` (`~/.claude/CLAUDE.md`, `~/.agents/skills/*`, `~/.config/opencode/*`, etc.) and to update your Nix config instead.

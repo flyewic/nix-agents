@@ -1,10 +1,40 @@
 # Shared `agents.*` options for Hjem, Home Manager, and NixOS.
 { agentsLib }:
-{ config, lib, ... }:
+args@{
+  config,
+  lib,
+  ...
+}:
 let
+  pkgs = args.pkgs or null;
   cfg = config.agents;
 
   skillPathType = lib.types.either lib.types.path (lib.types.either lib.types.package lib.types.str);
+
+  commandSkillType = lib.types.submodule {
+    options = {
+      package = lib.mkOption {
+        type = lib.types.nullOr lib.types.package;
+        default = null;
+        description = "Package providing the executable to invoke (via `lib.getExe`).";
+      };
+      args = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = [ "--skill" ];
+        description = "Arguments passed to `package`'s executable.";
+      };
+      command = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        description = "Custom shell command printing `SKILL.md` to stdout (overrides `package`/`args`).";
+      };
+      description = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        description = "Optional YAML frontmatter description prepended when stdout does not already start with `---`.";
+      };
+    };
+  };
 
   mcpServerType = lib.types.submodule {
     options = {
@@ -63,6 +93,11 @@ let
             default = { };
             description = "Additional skill directories linked only for ${name}.";
           };
+          extraSkillPackages = lib.mkOption {
+            type = lib.types.listOf lib.types.package;
+            default = [ ];
+            description = "Additional packages scanned for `SKILL.md` directories only for ${name}.";
+          };
           extraCommands = lib.mkOption {
             type = lib.types.attrsOf skillPathType;
             default = { };
@@ -87,15 +122,40 @@ let
       };
     };
 
+  generatedCommandSkills =
+    if cfg.commandSkills == { } then
+      { }
+    else if pkgs == null then
+      throw "nix-agents: `agents.commandSkills` requires `pkgs` to be available in module arguments"
+    else
+      lib.mapAttrs (
+        name: spec:
+        agentsLib.mkCommandSkill pkgs {
+          inherit name;
+          inherit (spec)
+            package
+            args
+            command
+            description
+            ;
+        }
+      ) cfg.commandSkills;
+
   effectiveSkills =
     (lib.optionalAttrs cfg.builtinSkills.nixAgents.enable {
       nix-agents = agentsLib.builtinSkills.nix-agents;
     })
+    // generatedCommandSkills
     // cfg.skills;
+
+  effectiveSkillPackages =
+    (lib.optionals cfg.autoCollectSkills (cfg._systemPackages ++ cfg._userPackages))
+    ++ cfg.skillPackages;
 
   plan =
     if cfg.enable then
       agentsLib.mkPlan {
+        inherit pkgs;
         inherit (cfg)
           rules
           commands
@@ -103,6 +163,7 @@ let
           sharedSkills
           ;
         skills = effectiveSkills;
+        skillPackages = effectiveSkillPackages;
         harnessConfigs = cfg.harnesses;
       }
     else
@@ -127,10 +188,16 @@ in
       description = "Auto-enable harnesses whose packages are present in user packages (explicit `harnesses.<name>.enable` always wins).";
     };
 
+    autoCollectSkills = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = "Automatically scan installed system and user packages at build time for `share/skills/**/SKILL.md` and `share/*/skills/*/SKILL.md` directories (zero IFD).";
+    };
+
     sharedSkills = lib.mkOption {
       type = lib.types.bool;
       default = true;
-      description = "Also link shared skills into `~/.agents/skills/<name>` when any harness is enabled.";
+      description = "Also link shared skills into `~/.agents/skills` when any harness is enabled.";
     };
 
     builtinSkills.nixAgents.enable = lib.mkOption {
@@ -151,6 +218,18 @@ in
       description = "Named skill directories (each containing `SKILL.md`) projected into every enabled harness.";
     };
 
+    skillPackages = lib.mkOption {
+      type = lib.types.listOf lib.types.package;
+      default = [ ];
+      description = "Packages scanned at build time for `share/skills/**/SKILL.md` and `share/*/skills/*/SKILL.md` directories, merged with `agents.skills` (explicit `agents.skills` wins on name conflicts).";
+    };
+
+    commandSkills = lib.mkOption {
+      type = lib.types.attrsOf commandSkillType;
+      default = { };
+      description = "Skills generated at build time by running a CLI command (e.g. `tool --skill`) into `SKILL.md`.";
+    };
+
     commands = lib.mkOption {
       type = lib.types.attrsOf skillPathType;
       default = { };
@@ -160,17 +239,31 @@ in
     mcpServers = lib.mkOption {
       type = lib.types.attrsOf mcpServerType;
       default = { };
-      description = "Declarative MCP server definitions projected into each enabled harness's native schema.";
+      description = "Global MCP server definitions projected into every enabled harness that supports declarative MCP config.";
     };
 
-    harnesses = lib.mapAttrs (name: _: mkHarnessOptions name) agentsLib.harnesses;
+    harnesses = lib.genAttrs (builtins.attrNames agentsLib.harnesses) mkHarnessOptions;
+
+    _systemPackages = lib.mkOption {
+      type = lib.types.listOf lib.types.anything;
+      default = [ ];
+      internal = true;
+      description = "Internal: NixOS `environment.systemPackages` forwarded by `nixosModules.default` for `autoCollectSkills`.";
+    };
+
+    _userPackages = lib.mkOption {
+      type = lib.types.listOf lib.types.anything;
+      default = [ ];
+      internal = true;
+      description = "Internal: Hjem `packages` or Home Manager `home.packages` forwarded for `autoCollectSkills`.";
+    };
 
     plan = lib.mkOption {
-      type = lib.types.raw;
+      type = lib.types.attrsOf lib.types.anything;
       readOnly = true;
+      internal = true;
+      default = plan;
       description = "Computed `{ homeFiles; xdgConfigFiles; }` projection plan.";
     };
   };
-
-  config.agents.plan = plan;
 }

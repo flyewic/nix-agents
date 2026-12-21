@@ -25,6 +25,10 @@ in
       enable = lib.mkIf (cfg.autoDetect && (detected.${name} or false)) (lib.mkDefault true);
     });
 
+    agents._userPackages = lib.optionals (
+      (config ? home) && (config.home ? packages)
+    ) config.home.packages;
+
     home.file = lib.mapAttrs (_: toHmFile) cfg.plan.homeFiles;
     xdg.configFile = lib.mapAttrs (_: toHmFile) cfg.plan.xdgConfigFiles;
   };

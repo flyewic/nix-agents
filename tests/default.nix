@@ -1,4 +1,8 @@
-{ lib, agentsLib }:
+{
+  lib,
+  pkgs,
+  agentsLib,
+}:
 let
   inherit (agentsLib) renderRules mkPlan detectEnabledHarnesses;
 
@@ -179,6 +183,52 @@ let
   # Test NixOS module when Hjem is NOT imported (must not fail with missing `hjem` option).
   nixosNoHjemEval = lib.evalModules {
     modules = [ (import ../modules/nixos.nix { inherit agentsLib; }) ];
+  };
+
+  # Test Hjem autoCollectSkills + commandSkills + NixOS systemPackages forwarding.
+  fakeSkillPkg = pkgs.runCommand "fake-skill-pkg" { } ''
+    mkdir -p $out/share/skills/demo/demo
+    printf '# demo\n' > $out/share/skills/demo/demo/SKILL.md
+  '';
+  fakeCli = pkgs.writeShellScriptBin "fake-cli" ''
+    printf '# Fake CLI\n'
+  '';
+  hjemCollectEval = lib.evalModules {
+    specialArgs = { inherit pkgs; };
+    modules = [
+      hjemMod
+      {
+        options = {
+          packages = lib.mkOption {
+            type = lib.types.listOf lib.types.anything;
+            default = [ ];
+          };
+          files = lib.mkOption {
+            type = lib.types.attrsOf (lib.types.attrsOf lib.types.anything);
+            default = { };
+          };
+          xdg.config.files = lib.mkOption {
+            type = lib.types.attrsOf (lib.types.attrsOf lib.types.anything);
+            default = { };
+          };
+        };
+        config = {
+          agents = {
+            autoCollectSkills = true;
+            _systemPackages = [ fakeSkillPkg ];
+            commandSkills.fake-cli = {
+              package = fakeCli;
+              description = "CLI skill";
+            };
+            harnesses.claude.enable = true;
+            harnesses.gemini = {
+              enable = true;
+              extraSkills.only-gemini = dummySkill;
+            };
+          };
+        };
+      }
+    ];
   };
 in
 lib.runTests {
@@ -377,5 +427,22 @@ lib.runTests {
       harnessConfigs.opencode.enable = true;
     });
     expected = true;
+  };
+
+  testAutoCollectAndCommandSkills = {
+    expr = {
+      sharedMerged = hjemCollectEval.config.files ? ".agents/skills";
+      claudeSharesMerged =
+        hjemCollectEval.config.files.".claude/skills".source
+        == hjemCollectEval.config.files.".agents/skills".source;
+      geminiHasOwnMerged =
+        hjemCollectEval.config.files.".gemini/skills".source
+        != hjemCollectEval.config.files.".agents/skills".source;
+    };
+    expected = {
+      sharedMerged = true;
+      claudeSharesMerged = true;
+      geminiHasOwnMerged = true;
+    };
   };
 }
