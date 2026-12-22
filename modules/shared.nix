@@ -9,7 +9,9 @@ let
   pkgs = args.pkgs or null;
   cfg = config.agents;
 
-  skillPathType = lib.types.either lib.types.path (lib.types.either lib.types.package lib.types.str);
+  resourceSourceType = lib.types.either lib.types.path (
+    lib.types.either lib.types.package lib.types.str
+  );
 
   commandSkillType = lib.types.submodule {
     options = {
@@ -89,7 +91,7 @@ let
             description = "Additional steering/rule files appended only for ${name}.";
           };
           extraSkills = lib.mkOption {
-            type = lib.types.attrsOf skillPathType;
+            type = lib.types.attrsOf resourceSourceType;
             default = { };
             description = "Additional skill directories linked only for ${name}.";
           };
@@ -99,7 +101,7 @@ let
             description = "Additional packages scanned for `SKILL.md` directories only for ${name}.";
           };
           extraCommands = lib.mkOption {
-            type = lib.types.attrsOf skillPathType;
+            type = lib.types.attrsOf resourceSourceType;
             default = { };
             description = "Additional slash commands/prompts only for ${name}.";
           };
@@ -143,7 +145,7 @@ let
 
   effectiveSkills =
     (lib.optionalAttrs cfg.builtinSkills.nixAgents.enable {
-      nix-agents = agentsLib.builtinSkills.nix-agents;
+      inherit (agentsLib.builtinSkills) nix-agents;
     })
     // generatedCommandSkills
     // cfg.skills;
@@ -213,7 +215,7 @@ in
     };
 
     skills = lib.mkOption {
-      type = lib.types.attrsOf skillPathType;
+      type = lib.types.attrsOf resourceSourceType;
       default = { };
       description = "Named skill directories (each containing `SKILL.md`) projected into every enabled harness.";
     };
@@ -231,7 +233,7 @@ in
     };
 
     commands = lib.mkOption {
-      type = lib.types.attrsOf skillPathType;
+      type = lib.types.attrsOf resourceSourceType;
       default = { };
       description = "Named slash commands/prompts (paths, derivations, or markdown strings) projected into harnesses that support them.";
     };
