@@ -84,7 +84,7 @@ let
         mkdir -p "$out"
         shopt -s nullglob
         if [ -s "$pkgListPath" ]; then
-          while IFS= read -r pkg; do
+          while IFS= read -r pkg || [ -n "$pkg" ]; do
             [ -n "$pkg" ] || continue
             for f in \
               "$pkg"/share/skills/*/*/SKILL.md \
